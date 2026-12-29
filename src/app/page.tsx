@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { getMioSupabaseClient } from "@/lib/mio-supabase";
+import { getMioSupabaseClient } from "../lib/mio-supabase";
 import {
   Activity, Archive, ArrowDownToLine, ArrowUpRight, BrainCircuit, Check, ChevronDown,
   CircleHelp, FileText, FolderKanban, LayoutDashboard, ListTodo, Plus, Search,
