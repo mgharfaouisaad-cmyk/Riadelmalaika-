@@ -18,6 +18,46 @@ type Store = { projects: Project[]; items: WorkItem[]; activeProjectId: string }
 const STORAGE_KEY = "mio-workspace-v1";
 const starter: Store = { projects: [], items: [], activeProjectId: "" };
 
+function normalizeStore(value: unknown): Store | null {
+  if (!value || typeof value !== "object") return null;
+  const candidate = value as Partial<Store>;
+  if (!Array.isArray(candidate.projects) || !Array.isArray(candidate.items)) return null;
+
+  const projects: Project[] = [];
+  const projectIds = new Set<string>();
+  for (const raw of candidate.projects) {
+    if (!raw || typeof raw !== "object") return null;
+    const project = raw as Partial<Project>;
+    if (typeof project.id !== "string" || !project.id || projectIds.has(project.id)) return null;
+    if (typeof project.name !== "string" || !project.name.trim()) return null;
+    if (typeof project.description !== "string" || typeof project.createdAt !== "string") return null;
+    if (Number.isNaN(Date.parse(project.createdAt))) return null;
+    projectIds.add(project.id);
+    projects.push(project as Project);
+  }
+
+  const items: WorkItem[] = [];
+  const itemIds = new Set<string>();
+  const kinds: ItemKind[] = ["task", "note", "decision"];
+  const statuses: WorkItem["status"][] = ["open", "in_progress", "done", "archived"];
+  for (const raw of candidate.items) {
+    if (!raw || typeof raw !== "object") return null;
+    const item = raw as Partial<WorkItem>;
+    if (typeof item.id !== "string" || !item.id || itemIds.has(item.id)) return null;
+    if (typeof item.projectId !== "string" || !projectIds.has(item.projectId)) return null;
+    if (!kinds.includes(item.kind as ItemKind) || !statuses.includes(item.status as WorkItem["status"])) return null;
+    if (typeof item.title !== "string" || !item.title.trim() || typeof item.body !== "string") return null;
+    if (typeof item.createdAt !== "string" || Number.isNaN(Date.parse(item.createdAt))) return null;
+    itemIds.add(item.id);
+    items.push(item as WorkItem);
+  }
+
+  const activeProjectId = typeof candidate.activeProjectId === "string" && projectIds.has(candidate.activeProjectId)
+    ? candidate.activeProjectId
+    : (projects[0]?.id ?? "");
+  return { projects, items, activeProjectId };
+}
+
 const kindLabel: Record<ItemKind, string> = { task: "Tâche", note: "Note", decision: "Décision" };
 const statusLabel = { open: "À faire", in_progress: "En cours", done: "Terminée", archived: "Archivée" };
 
@@ -46,12 +86,9 @@ export default function MioHome() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as Partial<Store>;
-        setStore({
-          projects: Array.isArray(parsed.projects) ? parsed.projects : [],
-          items: Array.isArray(parsed.items) ? parsed.items : [],
-          activeProjectId: typeof parsed.activeProjectId === "string" ? parsed.activeProjectId : "",
-        });
+        const parsed = normalizeStore(JSON.parse(raw));
+        if (parsed) setStore(parsed);
+        else setNotice("Les données locales sont invalides. Elles n’ont pas été remplacées.");
       }
     } catch {
       setNotice("Les anciennes données locales n’ont pas pu être lues.");
@@ -60,7 +97,12 @@ export default function MioHome() {
   }, []);
 
   useEffect(() => {
-    if (ready) localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    if (!ready) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    } catch {
+      setNotice("Stockage local indisponible ou saturé. Exporte une sauvegarde avant de continuer.");
+    }
   }, [store, ready]);
 
   const activeProject = store.projects.find(p => p.id === store.activeProjectId) ?? null;
@@ -129,15 +171,8 @@ export default function MioHome() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as Partial<Store>;
-        if (!Array.isArray(parsed.projects) || !Array.isArray(parsed.items)) throw new Error("format");
-        const ids = new Set(parsed.projects.map(p => p.id));
-        if (parsed.items.some(item => !ids.has(item.projectId))) throw new Error("links");
-        const imported: Store = {
-          projects: parsed.projects,
-          items: parsed.items,
-          activeProjectId: parsed.projects.some(p => p.id === parsed.activeProjectId) ? parsed.activeProjectId! : (parsed.projects[0]?.id ?? ""),
-        };
+        const imported = normalizeStore(JSON.parse(String(reader.result)));
+        if (!imported) throw new Error("invalid backup");
         if (window.confirm("Remplacer les données Mio présentes sur cet appareil par cette sauvegarde ?")) {
           setStore(imported); setNotice("Sauvegarde importée.");
         }
