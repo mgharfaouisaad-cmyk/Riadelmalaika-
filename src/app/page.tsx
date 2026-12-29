@@ -86,9 +86,23 @@ export default function MioHome() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        const parsed = normalizeStore(JSON.parse(raw));
-        if (parsed) setStore(parsed);
-        else setNotice("Les données locales sont invalides. Elles n’ont pas été remplacées.");
+        let parsed: Store | null = null;
+        try {
+          parsed = normalizeStore(JSON.parse(raw));
+        } catch {
+          parsed = null;
+        }
+        if (parsed) {
+          setStore(parsed);
+        } else {
+          const recoveryKey = `${STORAGE_KEY}.recovery-${Date.now()}`;
+          try {
+            localStorage.setItem(recoveryKey, raw);
+            setNotice("Données locales invalides : une copie de secours a été conservée avant le redémarrage de l’espace.");
+          } catch {
+            setNotice("Données locales invalides et copie de secours impossible. Exporte ou récupère les données avant toute nouvelle saisie.");
+          }
+        }
       }
     } catch {
       setNotice("Les anciennes données locales n’ont pas pu être lues.");
