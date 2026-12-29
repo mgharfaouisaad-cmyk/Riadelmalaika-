@@ -8,7 +8,8 @@ Mio is a French-first personal work companion workspace for maintaining continui
 - Responsive dark workspace UI.
 - Independent project spaces.
 - Project-scoped search and filters.
-- Notes, tasks and decisions with task status.
+- Notes, tasks, decisions, dossiers and structured memories with confidence levels.
+- Optional HTTP/HTTPS source references on work items.
 - Local browser persistence.
 - JSON backup export and import.
 - Delete controls for projects and individual items.
