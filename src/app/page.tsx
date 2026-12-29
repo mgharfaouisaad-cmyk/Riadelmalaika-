@@ -102,6 +102,7 @@ export default function MioHome() {
   const [authBusy, setAuthBusy] = useState(false);
   const [cloudReady, setCloudReady] = useState(false);
   const [cloudBusy, setCloudBusy] = useState(false);
+  const [showAuthPanel, setShowAuthPanel] = useState(false);
 
   useEffect(() => {
     try {
@@ -142,21 +143,32 @@ export default function MioHome() {
 
 
   useEffect(() => {
-    const supabase = getMioSupabaseClient();
-    supabase.auth.getSession().then(({ data }: any) => {
-      setAuthUser(data.session?.user ? { id: data.session.user.id, email: data.session.user.email } : null);
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event: string, session: any) => {
-      setAuthUser(session?.user ? { id: session.user.id, email: session.user.email } : null);
-      if (!session?.user) setCloudReady(false);
-    });
-    return () => listener.subscription.unsubscribe();
+    let listener: any;
+    try {
+      const supabase = getMioSupabaseClient();
+      supabase.auth.getSession().then(({ data }: any) => {
+        setAuthUser(data.session?.user ? { id: data.session.user.id, email: data.session.user.email } : null);
+      }).catch(() => setNotice("Mode local actif. La synchronisation Cloud sera disponible lorsque sa configuration sera prête."));
+      const subscription = supabase.auth.onAuthStateChange((_event: string, session: any) => {
+        setAuthUser(session?.user ? { id: session.user.id, email: session.user.email } : null);
+        if (!session?.user) setCloudReady(false);
+      });
+      listener = subscription.data;
+    } catch {
+      setNotice("Mode local actif. Aucun compte n’est nécessaire pour utiliser Mio sur cet appareil.");
+    }
+    return () => listener?.subscription?.unsubscribe();
   }, []);
 
   async function submitAuth() {
     if (!authEmail.trim() || !authPassword) return;
     setAuthBusy(true);
-    const supabase = getMioSupabaseClient();
+    let supabase;
+    try { supabase = getMioSupabaseClient(); } catch (error) {
+      setAuthBusy(false);
+      setNotice(error instanceof Error ? error.message : "Cloud indisponible.");
+      return;
+    }
     const result = authMode === "signup"
       ? await supabase.auth.signUp({ email: authEmail.trim(), password: authPassword })
       : await supabase.auth.signInWithPassword({ email: authEmail.trim(), password: authPassword });
@@ -222,8 +234,7 @@ export default function MioHome() {
         await saveCloud(userId, store);
         setNotice("Transfert local vers le Cloud demandé.");
       } else {
-        setStore(starter);
-        setNotice("Compte Cloud vide. Les données locales n’ont pas été transférées.");
+        setNotice("Compte Cloud vide. Tes données locales restent sur cet appareil et n’ont pas été modifiées.");
       }
     } else {
       setStore(starter);
@@ -286,11 +297,14 @@ export default function MioHome() {
   }, [store, authUser?.id, cloudReady]);
 
   async function logout() {
-    await getMioSupabaseClient().auth.signOut();
-    setAuthUser(null);
-    setCloudReady(false);
-    setStore(starter);
-    setNotice("Session Cloud fermée. Le cache local de cette session a été vidé.");
+    try {
+      await getMioSupabaseClient().auth.signOut();
+      setAuthUser(null);
+      setCloudReady(false);
+      setNotice("Session Cloud fermée. Tes données locales restent disponibles sur cet appareil.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Impossible de fermer la session Cloud.");
+    }
   }
 
   const activeProject = store.projects.find(p => p.id === store.activeProjectId) ?? null;
@@ -415,7 +429,7 @@ export default function MioHome() {
           ))}
           {store.projects.length === 0 && <p className="sidebar-empty">Tes espaces apparaîtront ici.</p>}
         </div>
-        <div className="sidebar-bottom"><div className="privacy-line"><ShieldCheck size={15}/> {authUser ? "Cloud privé synchronisé" : "Données locales privées"}</div><div className="sidebar-version">MIO · FONDATION 0.1</div></div>
+        <div className="sidebar-bottom"><div className="privacy-line"><ShieldCheck size={15}/> {authUser ? "Cloud privé connecté" : "Mode local · sans compte"}</div><div className="sidebar-version">MIO · FONDATION 0.1</div></div>
       </aside>
 
       <section className="main-area">
@@ -435,7 +449,7 @@ export default function MioHome() {
             <div className="welcome-symbol"><BrainCircuit size={34}/><span className="pulse pulse-one"/><span className="pulse pulse-two"/></div>
           </section>
 
-          {!authUser && <section className="auth-panel"><div><div className="eyebrow"><ShieldCheck size={14}/> ESPACE CLOUD SÉCURISÉ</div><h2>{authMode === "signin" ? "Retrouver ton espace Mio" : "Créer ton compte Mio"}</h2><p>Connecte-toi pour synchroniser tes projets et tes mémoires entre tes appareils.</p></div><div className="auth-fields"><input type="email" autoComplete="email" value={authEmail} onChange={e => setAuthEmail(e.target.value)} placeholder="Adresse e-mail"/><input type="password" autoComplete={authMode === "signin" ? "current-password" : "new-password"} value={authPassword} onChange={e => setAuthPassword(e.target.value)} placeholder="Mot de passe (8 caractères minimum)"/><button className="primary-button" onClick={submitAuth} disabled={authBusy || !authEmail.trim() || authPassword.length < 8}>{authBusy ? "Connexion…" : authMode === "signin" ? "Se connecter" : "Créer mon compte"}</button><button className="auth-switch" onClick={() => setAuthMode(authMode === "signin" ? "signup" : "signin")}>{authMode === "signin" ? "Première visite ? Créer un compte" : "Déjà un compte ? Se connecter"}</button></div></section>}
+          {!authUser && <section className="auth-panel"><div><div className="eyebrow"><ShieldCheck size={14}/> SYNCHRONISATION FACULTATIVE</div><h2>Tu peux utiliser Mio sans compte.</h2><p>Ton espace fonctionne immédiatement sur cet appareil. Un compte n’est utile que si tu souhaites synchroniser tes projets et tes mémoires entre plusieurs appareils.</p><button className="auth-switch" onClick={() => setShowAuthPanel(value => !value)}>{showAuthPanel ? "Masquer la connexion Cloud" : "Configurer la synchronisation Cloud (facultatif)"}</button></div>{showAuthPanel && <div className="auth-fields"><h3>{authMode === "signin" ? "Se connecter à Mio Cloud" : "Créer un compte Mio Cloud"}</h3><input type="email" autoComplete="email" value={authEmail} onChange={e => setAuthEmail(e.target.value)} placeholder="Adresse e-mail"/><input type="password" autoComplete={authMode === "signin" ? "current-password" : "new-password"} value={authPassword} onChange={e => setAuthPassword(e.target.value)} placeholder="Mot de passe (8 caractères minimum)"/><button className="primary-button" onClick={submitAuth} disabled={authBusy || !authEmail.trim() || authPassword.length < 8}>{authBusy ? "Connexion…" : authMode === "signin" ? "Se connecter" : "Créer mon compte"}</button><button className="auth-switch" onClick={() => setAuthMode(authMode === "signin" ? "signup" : "signin")}>{authMode === "signin" ? "Première visite ? Créer un compte" : "Déjà un compte ? Se connecter"}</button></div>}</section>}
           {authUser && <div className="cloud-status"><ShieldCheck size={15}/> {cloudBusy ? "Chargement de tes données…" : cloudReady ? `Cloud connecté · ${authUser.email ?? "compte actif"}` : "Initialisation du Cloud…"}</div>}
           {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Fermer"><X size={14}/></button></div>}
 
@@ -488,7 +502,7 @@ export default function MioHome() {
             <div><Archive size={17}/><div><strong>Sauvegarde maîtrisée</strong><span>Import et export JSON pour garder une copie de tes données.</span></div></div>
             <div><Activity size={17}/><div><strong>Transparence</strong><span>Cette version ne prétend pas accéder aux conversations ni aux comptes externes.</span></div></div>
           </section>
-          <footer className="footer"><span>MIO WORKSPACE · VERSION 0.1</span><span>{authUser ? "Synchronisation Cloud active" : "Connexion Cloud en attente"}</span></footer>
+          <footer className="footer"><span>MIO WORKSPACE · VERSION 0.1</span><span>{authUser ? "Synchronisation Cloud active" : "Mode local actif · Cloud facultatif"}</span></footer>
         </div>
       </section>
 
