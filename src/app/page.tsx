@@ -5,7 +5,7 @@ import { getMioSupabaseClient } from "../lib/mio-supabase";
 import {
   Activity, Archive, ArrowDownToLine, ArrowUpRight, BrainCircuit, Check, ChevronDown,
   CircleHelp, FileText, FolderKanban, LayoutDashboard, ListTodo, Plus, Search,
-  Settings2, ShieldCheck, Sparkles, Trash2, X
+  PlayCircle, Clock3, ArrowRight, Settings2, ShieldCheck, Sparkles, Trash2, X
 } from "lucide-react";
 
 type Project = { id: string; name: string; description: string; createdAt: string };
@@ -351,6 +351,32 @@ export default function MioHome() {
   const openTasks = store.items.filter(item => item.kind === "task" && item.status !== "done" && item.status !== "archived").length;
   const doneTasks = store.items.filter(item => item.kind === "task" && item.status === "done").length;
 
+  // "Reprendre le travail" is intentionally based only on information recorded
+  // in the active project; it never fabricates progress from a project title.
+  const projectTasks = projectItems.filter(item => item.kind === "task");
+  const nextTask = [...projectTasks]
+    .filter(item => item.status === "open" || item.status === "in_progress")
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0] ?? null;
+  const latestDecision = [...projectItems]
+    .filter(item => item.kind === "decision")
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] ?? null;
+  const latestProjectUpdate = [...projectItems]
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] ?? null;
+  const completedProjectTasks = projectTasks.filter(item => item.status === "done").length;
+  const projectProgress = projectTasks.length
+    ? Math.round((completedProjectTasks / projectTasks.length) * 100)
+    : 0;
+
+  function resumeNextTask() {
+    if (!nextTask) return;
+    if (nextTask.status === "open") {
+      updateStatus(nextTask.id, "in_progress");
+      setNotice("Reprise enregistrée : la tâche est maintenant marquée « En cours ».");
+    } else {
+      setNotice("La prochaine tâche est déjà en cours. Consulte son détail dans le fil de travail.");
+    }
+  }
+
   function addProject() {
     const name = projectName.trim();
     if (!name) return;
@@ -502,6 +528,65 @@ export default function MioHome() {
                 <div><div className="eyebrow">ESPACE ACTIF</div><h2>{activeProject.name}</h2><p>{activeProject.description || "Aucune description pour le moment."}</p></div>
                 <button className="subtle-danger" onClick={() => deleteProject(activeProject.id)}><Trash2 size={14}/> Supprimer le projet</button>
               </section>
+              <section className="resume-panel" aria-labelledby="resume-title">
+                <div className="resume-header">
+                  <div>
+                    <div className="eyebrow"><PlayCircle size={14}/> REPRISE INTELLIGENTE</div>
+                    <h3 id="resume-title">Reprendre le travail</h3>
+                    <p>Un point de reprise construit uniquement à partir des informations enregistrées dans cet espace.</p>
+                  </div>
+                  <span className="resume-scope">Projet actif</span>
+                </div>
+                <div className="resume-grid">
+                  <article className="resume-card resume-primary">
+                    <span className="resume-label">PROCHAINE ACTION</span>
+                    {nextTask ? (
+                      <>
+                        <strong>{nextTask.title}</strong>
+                        <p>{nextTask.body || "Aucun détail complémentaire enregistré."}</p>
+                        <div className="resume-footer">
+                          <span className={nextTask.status === "in_progress" ? "resume-state in-progress" : "resume-state"}>{nextTask.status === "in_progress" ? "Déjà en cours" : "À démarrer"}</span>
+                          <button onClick={resumeNextTask} disabled={nextTask.status === "in_progress"}>
+                            {nextTask.status === "in_progress" ? "En cours" : "Démarrer"} <ArrowRight size={14}/>
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <strong>Aucune action ouverte enregistrée</strong>
+                        <p>Ajoute une tâche concrète pour définir le prochain point de reprise de ce projet.</p>
+                        <div className="resume-footer">
+                          <span className="resume-state">À définir</span>
+                          <button onClick={() => { setKind("task"); setShowComposer(true); }}>Créer une action <ArrowRight size={14}/></button>
+                        </div>
+                      </>
+                    )}
+                  </article>
+                  <article className="resume-card">
+                    <span className="resume-label">DERNIÈRE DÉCISION</span>
+                    {latestDecision ? (
+                      <>
+                        <strong>{latestDecision.title}</strong>
+                        <p>{latestDecision.body || "La décision est enregistrée sans détail supplémentaire."}</p>
+                        <small><Clock3 size={12}/> {new Date(latestDecision.createdAt).toLocaleDateString("fr-FR")}</small>
+                      </>
+                    ) : (
+                      <>
+                        <strong>Aucune décision consignée</strong>
+                        <p>Les choix importants apparaîtront ici lorsqu'ils seront enregistrés dans ce projet.</p>
+                      </>
+                    )}
+                  </article>
+                  <article className="resume-card resume-progress">
+                    <span className="resume-label">AVANCEMENT CONSIGNÉ</span>
+                    <strong>{projectTasks.length ? `${projectProgress}%` : "Non renseigné"}</strong>
+                    <p>{projectTasks.length ? `${completedProjectTasks} tâche(s) terminée(s) sur ${projectTasks.length}.` : "Aucune tâche n'a encore été enregistrée."}</p>
+                    {projectTasks.length > 0 && <div className="resume-progress-track"><span style={{ width: `${projectProgress}%` }}/></div>}
+                    {latestProjectUpdate && <small><Clock3 size={12}/> Dernière activité : {new Date(latestProjectUpdate.createdAt).toLocaleDateString("fr-FR")}</small>}
+                  </article>
+                </div>
+              </section>
+
               <section className="work-toolbar">
                 <div className="search-box"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Rechercher dans ce projet…"/></div>
                 <div className="filter-group">
