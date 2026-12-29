@@ -289,7 +289,8 @@ export default function MioHome() {
     await getMioSupabaseClient().auth.signOut();
     setAuthUser(null);
     setCloudReady(false);
-    setNotice("Session Cloud fermée.");
+    setStore(starter);
+    setNotice("Session Cloud fermée. Le cache local de cette session a été vidé.");
   }
 
   const activeProject = store.projects.find(p => p.id === store.activeProjectId) ?? null;
