@@ -217,8 +217,14 @@ export default function MioHome() {
       setStore({ projects: remoteProjects, items: remoteItems, activeProjectId: remoteProjects[0]?.id ?? "" });
       setNotice("Données synchronisées depuis le Cloud Mio.");
     } else if (store.projects.length) {
-      await saveCloud(userId, store);
-      setNotice("Tes données locales ont été transférées vers ton espace Cloud.");
+      const transfer = window.confirm("Aucun projet n’existe encore dans ce compte Cloud. Veux-tu transférer les données actuellement présentes sur cet appareil vers ce compte ?");
+      if (transfer) {
+        await saveCloud(userId, store);
+        setNotice("Transfert local vers le Cloud demandé.");
+      } else {
+        setStore(starter);
+        setNotice("Compte Cloud vide. Les données locales n’ont pas été transférées.");
+      }
     } else {
       setStore(starter);
       setNotice("Espace Cloud prêt. Crée ton premier projet.");
@@ -333,13 +339,30 @@ export default function MioHome() {
     setStore(current => ({ ...current, items: current.items.map(item => item.id === itemId ? { ...item, status } : item) }));
   }
 
-  function deleteItem(itemId: string) {
+  async function deleteItem(itemId: string) {
+    if (authUser) {
+      const supabase = getMioSupabaseClient();
+      const item = store.items.find(entry => entry.id === itemId);
+      const table = item?.kind === "memory" ? "memories" : item?.kind === "dossier" ? "dossiers" : "work_items";
+      const { error } = await supabase.from(table).delete().eq("id", itemId).eq("owner_id", authUser.id);
+      if (error) { setNotice("Suppression Cloud impossible : " + error.message); return; }
+    }
     setStore(current => ({ ...current, items: current.items.filter(item => item.id !== itemId) }));
   }
 
   function deleteProject(projectId: string) {
     const project = store.projects.find(p => p.id === projectId);
     if (!project || !window.confirm(`Supprimer « ${project.name} » et tous ses éléments ? Cette action est irréversible sur cet appareil.`)) return;
+    if (authUser) {
+      const supabase = getMioSupabaseClient();
+      const tables = ["work_items", "dossiers", "memories", "sources", "documents"];
+      for (const table of tables) {
+        const { error } = await supabase.from(table).delete().eq("project_id", projectId).eq("owner_id", authUser.id);
+        if (error) { setNotice("Suppression Cloud interrompue : " + error.message); return; }
+      }
+      const { error } = await supabase.from("projects").delete().eq("id", projectId).eq("owner_id", authUser.id);
+      if (error) { setNotice("Suppression du projet Cloud impossible : " + error.message); return; }
+    }
     const remaining = store.projects.filter(p => p.id !== projectId);
     setStore(current => ({
       projects: remaining,
