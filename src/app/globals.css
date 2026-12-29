@@ -5,3 +5,10 @@
 .source-link{display:inline-flex;align-items:center;margin:5px 0 3px;color:#8edbd5;font-size:9px;text-decoration:none}
 .source-link:hover{text-decoration:underline;color:#b5fff8}
 .kind-picker{flex-wrap:wrap}
+
+.confidence-tag{display:inline-flex;width:max-content;margin:4px 0 2px 7px;padding:3px 6px;border-radius:5px;font-size:8px;background:rgba(145,169,255,.09);color:#a9bbff}
+.confidence-confirmed{background:rgba(114,226,216,.1);color:#8de6dc}
+.confidence-probable{background:rgba(222,183,119,.1);color:#e2c18f}
+.confidence-assumption{background:rgba(217,154,154,.1);color:#dfa3a3}
+.confidence-unverified{background:rgba(145,169,255,.09);color:#a9bbff}
+.modal-card select{display:block;width:100%;margin-top:7px;border:1px solid var(--line);border-radius:8px;background:#091321;color:var(--text);padding:11px;font-size:11px;outline:0}
