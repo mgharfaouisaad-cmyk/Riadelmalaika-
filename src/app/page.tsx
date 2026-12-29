@@ -142,7 +142,8 @@ export default function MioHome() {
           parsed = null;
         }
         if (parsed) {
-          setStore(parsed);
+          // Upgrade existing local workspaces by adding the catalogue once, without deleting user-created data.
+          setStore(withSeedProjects(parsed));
         } else {
           const recoveryKey = `${STORAGE_KEY}.recovery-${Date.now()}`;
           try {
