@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { getMioSupabaseClient } from "@/lib/mio-supabase";
 import {
   Activity, Archive, ArrowDownToLine, ArrowUpRight, BrainCircuit, Check, ChevronDown,
   CircleHelp, FileText, FolderKanban, LayoutDashboard, ListTodo, Plus, Search,
@@ -94,6 +95,13 @@ export default function MioHome() {
   const [showComposer, setShowComposer] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
   const [notice, setNotice] = useState("");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [authUser, setAuthUser] = useState<{ id: string; email?: string } | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [cloudReady, setCloudReady] = useState(false);
+  const [cloudBusy, setCloudBusy] = useState(false);
 
   useEffect(() => {
     try {
@@ -131,6 +139,152 @@ export default function MioHome() {
       setNotice("Stockage local indisponible ou saturé. Exporte une sauvegarde avant de continuer.");
     }
   }, [store, ready]);
+
+
+  useEffect(() => {
+    const supabase = getMioSupabaseClient();
+    supabase.auth.getSession().then(({ data }: any) => {
+      setAuthUser(data.session?.user ? { id: data.session.user.id, email: data.session.user.email } : null);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event: string, session: any) => {
+      setAuthUser(session?.user ? { id: session.user.id, email: session.user.email } : null);
+      if (!session?.user) setCloudReady(false);
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  async function submitAuth() {
+    if (!authEmail.trim() || !authPassword) return;
+    setAuthBusy(true);
+    const supabase = getMioSupabaseClient();
+    const result = authMode === "signup"
+      ? await supabase.auth.signUp({ email: authEmail.trim(), password: authPassword })
+      : await supabase.auth.signInWithPassword({ email: authEmail.trim(), password: authPassword });
+    setAuthBusy(false);
+    if (result.error) {
+      setNotice(result.error.message);
+      return;
+    }
+    if (authMode === "signup" && !result.data.session) {
+      setNotice("Compte créé. Vérifie ton adresse e-mail pour confirmer l’inscription, puis connecte-toi.");
+    } else {
+      setNotice("Connexion sécurisée établie.");
+    }
+  }
+
+  async function loadCloud(userId: string) {
+    const supabase = getMioSupabaseClient();
+    setCloudBusy(true);
+    setCloudReady(false);
+    const [projectsRes, workRes, dossiersRes, memoriesRes] = await Promise.all([
+      supabase.from("projects").select("*").eq("owner_id", userId).order("updated_at", { ascending: false }),
+      supabase.from("work_items").select("*").eq("owner_id", userId).order("created_at", { ascending: false }),
+      supabase.from("dossiers").select("*").eq("owner_id", userId).order("created_at", { ascending: false }),
+      supabase.from("memories").select("*").eq("owner_id", userId).order("created_at", { ascending: false }),
+    ]);
+    const error = projectsRes.error || workRes.error || dossiersRes.error || memoriesRes.error;
+    if (error) {
+      setCloudBusy(false);
+      setNotice("Lecture Cloud impossible : " + error.message);
+      return;
+    }
+    const remoteProjects = (projectsRes.data ?? []).map((p: any) => ({
+      id: p.id, name: p.name, description: p.description ?? "", createdAt: p.created_at,
+    }));
+    const projectIds = new Set(remoteProjects.map((p: Project) => p.id));
+    const remoteItems: WorkItem[] = [
+      ...(workRes.data ?? []).map((item: any) => ({
+        id: item.id, projectId: item.project_id, kind: item.kind,
+        title: item.title, body: item.content ?? "",
+        status: item.status === "completed" ? "done" : item.status,
+        createdAt: item.created_at, sourceUrl: item.metadata?.sourceUrl ?? "",
+      })),
+      ...(dossiersRes.data ?? []).map((item: any) => ({
+        id: item.id, projectId: item.project_id, kind: "dossier" as const,
+        title: item.title, body: item.description ?? JSON.stringify(item.content ?? {}),
+        status: item.status === "completed" ? "done" : item.status,
+        createdAt: item.created_at,
+      })),
+      ...(memoriesRes.data ?? []).map((item: any) => ({
+        id: item.id, projectId: item.project_id, kind: "memory" as const,
+        title: item.title, body: item.content,
+        status: item.status === "active" ? "open" : "archived",
+        createdAt: item.created_at, sourceUrl: item.metadata?.sourceUrl ?? "",
+        confidence: item.confidence,
+      })),
+    ].filter((item: WorkItem) => projectIds.has(item.projectId));
+    if (remoteProjects.length) {
+      setStore({ projects: remoteProjects, items: remoteItems, activeProjectId: remoteProjects[0]?.id ?? "" });
+      setNotice("Données synchronisées depuis le Cloud Mio.");
+    } else if (store.projects.length) {
+      await saveCloud(userId, store);
+      setNotice("Tes données locales ont été transférées vers ton espace Cloud.");
+    } else {
+      setStore(starter);
+      setNotice("Espace Cloud prêt. Crée ton premier projet.");
+    }
+    setCloudBusy(false);
+    setCloudReady(true);
+  }
+
+  async function saveCloud(userId: string, nextStore: Store) {
+    const supabase = getMioSupabaseClient();
+    const projects = nextStore.projects.map(p => ({
+      id: p.id, owner_id: userId, name: p.name, description: p.description,
+      status: "active", updated_at: new Date().toISOString(),
+    }));
+    if (projects.length) {
+      const { error } = await supabase.from("projects").upsert(projects, { onConflict: "id" });
+      if (error) { setNotice("Enregistrement des projets impossible : " + error.message); return; }
+    }
+    const tasks = nextStore.items.filter(i => ["task","note","decision"].includes(i.kind)).map(i => ({
+      id: i.id, owner_id: userId, project_id: i.projectId, kind: i.kind,
+      title: i.title, content: i.body, status: i.status === "done" ? "completed" : i.status,
+      metadata: { sourceUrl: i.sourceUrl ?? "" }, updated_at: new Date().toISOString(),
+    }));
+    if (tasks.length) {
+      const { error } = await supabase.from("work_items").upsert(tasks, { onConflict: "id" });
+      if (error) { setNotice("Enregistrement des actions impossible : " + error.message); return; }
+    }
+    const dossiers = nextStore.items.filter(i => i.kind === "dossier").map(i => ({
+      id: i.id, owner_id: userId, project_id: i.projectId, title: i.title,
+      description: i.body, status: i.status === "done" ? "completed" : i.status,
+      updated_at: new Date().toISOString(),
+    }));
+    if (dossiers.length) {
+      const { error } = await supabase.from("dossiers").upsert(dossiers, { onConflict: "id" });
+      if (error) { setNotice("Enregistrement des dossiers impossible : " + error.message); return; }
+    }
+    const memories = nextStore.items.filter(i => i.kind === "memory").map(i => ({
+      id: i.id, owner_id: userId, project_id: i.projectId, title: i.title, content: i.body || i.title,
+      confidence: i.confidence ?? "unverified", status: i.status === "archived" ? "archived" : "active",
+      metadata: { sourceUrl: i.sourceUrl ?? "" }, updated_at: new Date().toISOString(),
+    }));
+    if (memories.length) {
+      const { error } = await supabase.from("memories").upsert(memories, { onConflict: "id" });
+      if (error) { setNotice("Enregistrement des mémoires impossible : " + error.message); return; }
+    }
+  }
+
+  useEffect(() => {
+    if (authUser && ready) void loadCloud(authUser.id);
+  // A login or initial local restore triggers one authoritative cloud load.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUser?.id, ready]);
+
+  useEffect(() => {
+    if (!authUser || !cloudReady) return;
+    const timer = window.setTimeout(() => { void saveCloud(authUser.id, store); }, 500);
+    return () => window.clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store, authUser?.id, cloudReady]);
+
+  async function logout() {
+    await getMioSupabaseClient().auth.signOut();
+    setAuthUser(null);
+    setCloudReady(false);
+    setNotice("Session Cloud fermée.");
+  }
 
   const activeProject = store.projects.find(p => p.id === store.activeProjectId) ?? null;
   const projectItems = useMemo(
@@ -237,7 +391,7 @@ export default function MioHome() {
           ))}
           {store.projects.length === 0 && <p className="sidebar-empty">Tes espaces apparaîtront ici.</p>}
         </div>
-        <div className="sidebar-bottom"><div className="privacy-line"><ShieldCheck size={15}/> Données locales privées</div><div className="sidebar-version">MIO · FONDATION 0.1</div></div>
+        <div className="sidebar-bottom"><div className="privacy-line"><ShieldCheck size={15}/> {authUser ? "Cloud privé synchronisé" : "Données locales privées"}</div><div className="sidebar-version">MIO · FONDATION 0.1</div></div>
       </aside>
 
       <section className="main-area">
@@ -247,7 +401,7 @@ export default function MioHome() {
           <div className="top-actions">
             <label className="icon-action import-action" title="Importer une sauvegarde"><ArrowUpRight size={16}/><input type="file" accept="application/json,.json" onChange={e => { importData(e.target.files?.[0]); e.currentTarget.value = ""; }}/></label>
             <button className="icon-action" onClick={exportData} title="Exporter mes données"><ArrowDownToLine size={16}/></button>
-            <span className="profile-chip">M</span>
+            {authUser ? <button className="profile-chip" title={authUser.email ?? "Compte"} onClick={logout}>↗</button> : <span className="profile-chip">M</span>}
           </div>
         </header>
 
@@ -257,6 +411,8 @@ export default function MioHome() {
             <div className="welcome-symbol"><BrainCircuit size={34}/><span className="pulse pulse-one"/><span className="pulse pulse-two"/></div>
           </section>
 
+          {!authUser && <section className="auth-panel"><div><div className="eyebrow"><ShieldCheck size={14}/> ESPACE CLOUD SÉCURISÉ</div><h2>{authMode === "signin" ? "Retrouver ton espace Mio" : "Créer ton compte Mio"}</h2><p>Connecte-toi pour synchroniser tes projets et tes mémoires entre tes appareils.</p></div><div className="auth-fields"><input type="email" autoComplete="email" value={authEmail} onChange={e => setAuthEmail(e.target.value)} placeholder="Adresse e-mail"/><input type="password" autoComplete={authMode === "signin" ? "current-password" : "new-password"} value={authPassword} onChange={e => setAuthPassword(e.target.value)} placeholder="Mot de passe (8 caractères minimum)"/><button className="primary-button" onClick={submitAuth} disabled={authBusy || !authEmail.trim() || authPassword.length < 8}>{authBusy ? "Connexion…" : authMode === "signin" ? "Se connecter" : "Créer mon compte"}</button><button className="auth-switch" onClick={() => setAuthMode(authMode === "signin" ? "signup" : "signin")}>{authMode === "signin" ? "Première visite ? Créer un compte" : "Déjà un compte ? Se connecter"}</button></div></section>}
+          {authUser && <div className="cloud-status"><ShieldCheck size={15}/> {cloudBusy ? "Chargement de tes données…" : cloudReady ? `Cloud connecté · ${authUser.email ?? "compte actif"}` : "Initialisation du Cloud…"}</div>}
           {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Fermer"><X size={14}/></button></div>}
 
           <section className="metrics">
@@ -308,7 +464,7 @@ export default function MioHome() {
             <div><Archive size={17}/><div><strong>Sauvegarde maîtrisée</strong><span>Import et export JSON pour garder une copie de tes données.</span></div></div>
             <div><Activity size={17}/><div><strong>Transparence</strong><span>Cette version ne prétend pas accéder aux conversations ni aux comptes externes.</span></div></div>
           </section>
-          <footer className="footer"><span>MIO WORKSPACE · VERSION 0.1</span><span>Fondation locale · synchronisation distante non activée</span></footer>
+          <footer className="footer"><span>MIO WORKSPACE · VERSION 0.1</span><span>{authUser ? "Synchronisation Cloud active" : "Connexion Cloud en attente"}</span></footer>
         </div>
       </section>
 
