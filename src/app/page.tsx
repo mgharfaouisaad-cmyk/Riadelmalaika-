@@ -18,7 +18,34 @@ type WorkItem = {
 type Store = { projects: Project[]; items: WorkItem[]; activeProjectId: string };
 
 const STORAGE_KEY = "mio-workspace-v1";
-const starter: Store = { projects: [], items: [], activeProjectId: "" };
+
+// Initial catalogue of the user's distinct workspaces. These are project indexes,
+// not imported conversation transcripts or copies of external project resources.
+const seedProjects: Project[] = [
+  { id: "7e2f3b1a-9c44-4d2f-8a10-1c2d3e4f5001", name: "GENESIS CORE — Mio", description: "Projet prioritaire : construire Mio comme compagnon de travail dans ChatGPT, coordonné par CORE. Continuité, analyse, organisation, suivi et vérification des projets et livrables traités ici. Le Benchmark historique reste préservé en archive ; ne pas mélanger les fondations.", createdAt: "2026-12-29T00:00:00.000Z" },
+  { id: "7e2f3b1a-9c44-4d2f-8a10-1c2d3e4f5002", name: "EduConnect", description: "SaaS scolaire multi-établissements au Maroc : direction, enseignants, parents et élèves. Dépôt, base Supabase, données et déploiements strictement dédiés à EduConnect.", createdAt: "2026-12-29T00:00:00.000Z" },
+  { id: "7e2f3b1a-9c44-4d2f-8a10-1c2d3e4f5003", name: "Riad El Malaika", description: "Audit et gestion financière de la crèche et de l’école primaire Riad El Malaika. Dossier indépendant, avec ses propres ressources et décisions.", createdAt: "2026-12-29T00:00:00.000Z" },
+  { id: "7e2f3b1a-9c44-4d2f-8a10-1c2d3e4f5004", name: "WA Business AI", description: "Assistant commercial WhatsApp IA pour le marché marocain : français, arabe et darija, prise de commandes, relance de prospects et rendez-vous. Projet indépendant de GENESIS.", createdAt: "2026-12-29T00:00:00.000Z" },
+  { id: "7e2f3b1a-9c44-4d2f-8a10-1c2d3e4f5005", name: "Léo", description: "Compagnon virtuel pour enfants : lionceau doré en 3D, présence autonome, voix masculine chaleureuse et univers savane. Projet séparé de Mio et de WA Business AI.", createdAt: "2026-12-29T00:00:00.000Z" },
+  { id: "7e2f3b1a-9c44-4d2f-8a10-1c2d3e4f5006", name: "PlanningPZAS", description: "Application de planning Excel. Cloisonnement absolu : ne jamais réutiliser ou connecter les dépôts GitHub, bases, fichiers, comptes, clés ou ressources des autres projets.", createdAt: "2026-12-29T00:00:00.000Z" },
+  { id: "7e2f3b1a-9c44-4d2f-8a10-1c2d3e4f5007", name: "Gestion de stock Excel", description: "Classeur de gestion des stocks alimentaires pour 3 à 5 dépôts, avec entrées, sorties, automatisations, contrôles et tableau de bord. Sans gestion des lots ni des dates de péremption.", createdAt: "2026-12-29T00:00:00.000Z" },
+  { id: "7e2f3b1a-9c44-4d2f-8a10-1c2d3e4f5008", name: "Studio vidéo arabe — العم بشير", description: "Création de chansons et vidéos poétiques en arabe littéraire, avec personnages 3D cohérents et préparation des scènes et éléments de production.", createdAt: "2026-12-29T00:00:00.000Z" },
+  { id: "7e2f3b1a-9c44-4d2f-8a10-1c2d3e4f5009", name: "Syndic de copropriété", description: "Dossier documentaire relatif aux assemblées générales, au quorum, au changement des représentants et aux procès-verbaux de copropriété.", createdAt: "2026-12-29T00:00:00.000Z" },
+  { id: "7e2f3b1a-9c44-4d2f-8a10-1c2d3e4f5010", name: "GENESIS Benchmark — archive", description: "Espace de référence uniquement pour conserver la trace de l’ancien Benchmark et de son archive datée. Ne pas confondre avec GENESIS CORE — Mio ni modifier l’archive sans décision explicite.", createdAt: "2026-12-29T00:00:00.000Z" },
+];
+
+function withSeedProjects(store: Store): Store {
+  const existing = new Set(store.projects.map(project => project.id));
+  const additions = seedProjects.filter(project => !existing.has(project.id));
+  const projects = [...store.projects, ...additions];
+  return {
+    ...store,
+    projects,
+    activeProjectId: store.activeProjectId || projects[0]?.id || "",
+  };
+}
+
+const starter: Store = withSeedProjects({ projects: [], items: [], activeProjectId: "" });
 
 function normalizeStore(value: unknown): Store | null {
   if (!value || typeof value !== "object") return null;
@@ -226,8 +253,10 @@ export default function MioHome() {
       })),
     ].filter((item: WorkItem) => projectIds.has(item.projectId));
     if (remoteProjects.length) {
-      setStore({ projects: remoteProjects, items: remoteItems, activeProjectId: remoteProjects[0]?.id ?? "" });
-      setNotice("Données synchronisées depuis le Cloud Mio.");
+      const merged = withSeedProjects({ projects: remoteProjects, items: remoteItems, activeProjectId: remoteProjects[0]?.id ?? "" });
+      setStore(merged);
+      if (merged.projects.length > remoteProjects.length) void saveCloud(userId, merged);
+      setNotice("Données Cloud chargées ; le catalogue de tes projets a été complété sans remplacer les éléments existants.");
     } else if (store.projects.length) {
       const transfer = window.confirm("Aucun projet n’existe encore dans ce compte Cloud. Veux-tu transférer les données actuellement présentes sur cet appareil vers ce compte ?");
       if (transfer) {
