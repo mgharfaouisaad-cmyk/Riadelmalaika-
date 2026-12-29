@@ -14,6 +14,10 @@ Mio is a French-first personal work companion workspace for maintaining continui
 - JSON backup export and import.
 - Delete controls for projects and individual items.
 
+## Preview branch
+
+`mio-preview` is reserved for preview testing. The `main` branch remains the repository's primary branch; do not treat the preview as a final public release.
+
 ## Run locally
 
 Requires Node.js 20 or later.
