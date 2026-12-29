@@ -8,10 +8,11 @@ import {
 } from "lucide-react";
 
 type Project = { id: string; name: string; description: string; createdAt: string };
-type ItemKind = "task" | "note" | "decision" | "dossier";
+type ItemKind = "task" | "note" | "decision" | "dossier" | "memory";
 type WorkItem = {
   id: string; projectId: string; kind: ItemKind; title: string; body: string;
   status: "open" | "in_progress" | "done" | "archived"; createdAt: string; sourceUrl?: string;
+  confidence?: "confirmed" | "probable" | "unverified" | "assumption";
 };
 type Store = { projects: Project[]; items: WorkItem[]; activeProjectId: string };
 
@@ -38,7 +39,7 @@ function normalizeStore(value: unknown): Store | null {
 
   const items: WorkItem[] = [];
   const itemIds = new Set<string>();
-  const kinds: ItemKind[] = ["task", "note", "decision"];
+  const kinds: ItemKind[] = ["task", "note", "decision", "dossier", "memory"];
   const statuses: WorkItem["status"][] = ["open", "in_progress", "done", "archived"];
   for (const raw of candidate.items) {
     if (!raw || typeof raw !== "object") return null;
@@ -49,6 +50,8 @@ function normalizeStore(value: unknown): Store | null {
     if (typeof item.title !== "string" || !item.title.trim() || typeof item.body !== "string") return null;
     if (typeof item.createdAt !== "string" || Number.isNaN(Date.parse(item.createdAt))) return null;
     if (item.sourceUrl !== undefined && typeof item.sourceUrl !== "string") return null;
+    const confidences = ["confirmed", "probable", "unverified", "assumption"];
+    if (item.confidence !== undefined && !confidences.includes(item.confidence)) return null;
     if (typeof item.sourceUrl === "string" && item.sourceUrl.trim()) {
       try {
         const url = new URL(item.sourceUrl);
@@ -56,7 +59,7 @@ function normalizeStore(value: unknown): Store | null {
       } catch { return null; }
     }
     itemIds.add(item.id);
-    items.push({ ...(item as WorkItem), sourceUrl: item.sourceUrl ?? "" });
+    items.push({ ...(item as WorkItem), sourceUrl: item.sourceUrl ?? "", confidence: item.confidence ?? "unverified" });
   }
 
   const activeProjectId = typeof candidate.activeProjectId === "string" && projectIds.has(candidate.activeProjectId)
@@ -65,7 +68,8 @@ function normalizeStore(value: unknown): Store | null {
   return { projects, items, activeProjectId };
 }
 
-const kindLabel: Record<ItemKind, string> = { task: "Tâche", note: "Note", decision: "Décision", dossier: "Dossier" };
+const kindLabel: Record<ItemKind, string> = { task: "Tâche", note: "Note", decision: "Décision", dossier: "Dossier", memory: "Mémoire" };
+const confidenceLabel = { confirmed: "Confirmée", probable: "Probable", unverified: "À vérifier", assumption: "Hypothèse" };
 const statusLabel = { open: "À faire", in_progress: "En cours", done: "Terminée", archived: "Archivée" };
 
 function makeId() {
@@ -86,6 +90,7 @@ export default function MioHome() {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
+  const [confidence, setConfidence] = useState<"confirmed" | "probable" | "unverified" | "assumption">("unverified");
   const [showComposer, setShowComposer] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
   const [notice, setNotice] = useState("");
@@ -164,9 +169,10 @@ export default function MioHome() {
     const item: WorkItem = {
       id: makeId(), projectId: activeProject.id, kind, title: title.trim(), body: body.trim(),
       status: "open", createdAt: new Date().toISOString(), sourceUrl: cleanSource,
+      confidence: kind === "memory" ? confidence : undefined,
     };
     setStore(current => ({ ...current, items: [item, ...current.items] }));
-    setTitle(""); setBody(""); setSourceUrl(""); setShowComposer(false); setNotice(`${kindLabel[kind]} enregistrée.`);
+    setTitle(""); setBody(""); setSourceUrl(""); setConfidence("unverified"); setShowComposer(false); setNotice(`${kindLabel[kind]} enregistrée.`);
   }
 
   function updateStatus(itemId: string, status: WorkItem["status"]) {
@@ -275,7 +281,7 @@ export default function MioHome() {
               <section className="work-toolbar">
                 <div className="search-box"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Rechercher dans ce projet…"/></div>
                 <div className="filter-group">
-                  {(["all", "task", "note", "decision", "dossier"] as const).map(value => <button key={value} className={filter === value ? "filter-active" : ""} onClick={() => setFilter(value)}>{value === "all" ? "Tout" : kindLabel[value]}</button>)}
+                  {(["all", "task", "note", "decision", "dossier", "memory"] as const).map(value => <button key={value} className={filter === value ? "filter-active" : ""} onClick={() => setFilter(value)}>{value === "all" ? "Tout" : kindLabel[value]}</button>)}
                 </div>
                 <button className="primary-button add-button" onClick={() => setShowComposer(true)}><Plus size={16}/> Ajouter</button>
               </section>
@@ -287,7 +293,7 @@ export default function MioHome() {
                   <div className="item-list">{visibleItems.map(item => (
                     <article className="work-item" key={item.id}>
                       <div className={`kind-badge ${item.kind}`}>{kindLabel[item.kind]}</div>
-                      <div className="item-copy"><strong>{item.title}</strong>{item.body && <p>{item.body}</p>}{item.sourceUrl && <a className="source-link" href={item.sourceUrl} target="_blank" rel="noreferrer">Consulter la référence ↗</a>}<small>{new Date(item.createdAt).toLocaleString("fr-FR")} · {statusLabel[item.status]}</small></div>
+                      <div className="item-copy"><strong>{item.title}</strong>{item.body && <p>{item.body}</p>}{item.sourceUrl && <a className="source-link" href={item.sourceUrl} target="_blank" rel="noreferrer">Consulter la référence ↗</a>}{item.kind === "memory" && <span className={`confidence-tag confidence-${item.confidence ?? "unverified"}`}>{confidenceLabel[item.confidence ?? "unverified"]}</span>}<small>{new Date(item.createdAt).toLocaleString("fr-FR")} · {statusLabel[item.status]}</small></div>
                       {item.kind === "task" && <select aria-label="Statut de la tâche" value={item.status} onChange={e => updateStatus(item.id, e.target.value as WorkItem["status"])}><option value="open">À faire</option><option value="in_progress">En cours</option><option value="done">Terminée</option><option value="archived">Archivée</option></select>}
                       <button className="delete-item" onClick={() => deleteItem(item.id)} title="Supprimer cet élément" aria-label="Supprimer"><Trash2 size={15}/></button>
                     </article>
@@ -308,7 +314,7 @@ export default function MioHome() {
 
       {showProjectForm && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setShowProjectForm(false); }}><section className="modal-card"><div className="modal-head"><div><span className="eyebrow">NOUVEL ESPACE</span><h2>Créer un projet</h2></div><button className="icon-action" onClick={() => setShowProjectForm(false)} aria-label="Fermer"><X size={17}/></button></div><label>Nom du projet<input autoFocus value={projectName} onChange={e => setProjectName(e.target.value)} onKeyDown={e => e.key === "Enter" && addProject()} placeholder="Ex. GENESIS, recherche, dossier…"/></label><label>Description<textarea rows={3} value={projectDescription} onChange={e => setProjectDescription(e.target.value)} placeholder="À quoi sert cet espace ?"/></label><div className="modal-actions"><button className="secondary-button" onClick={() => setShowProjectForm(false)}>Annuler</button><button className="primary-button" onClick={addProject} disabled={!projectName.trim()}><Plus size={15}/> Créer l’espace</button></div></section></div>}
 
-      {showComposer && activeProject && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setShowComposer(false); }}><section className="modal-card"><div className="modal-head"><div><span className="eyebrow">CAPTURER UNE INFORMATION</span><h2>Ajouter au projet</h2></div><button className="icon-action" onClick={() => setShowComposer(false)} aria-label="Fermer"><X size={17}/></button></div><div className="kind-picker">{(["task", "note", "decision", "dossier"] as const).map(value => <button key={value} className={kind === value ? "kind-selected" : ""} onClick={() => setKind(value)}>{kindLabel[value]}</button>)}</div><label>Titre<input autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="Un titre précis et facile à retrouver"/></label><label>Contexte et détails<textarea rows={5} value={body} onChange={e => setBody(e.target.value)} placeholder="Contexte, contenu, décision prise ou prochaine étape…"/></label><label>Référence web (facultatif)<input type="url" value={sourceUrl} onChange={e => setSourceUrl(e.target.value)} placeholder="https://…"/></label><div className="modal-actions"><button className="secondary-button" onClick={() => setShowComposer(false)}>Annuler</button><button className="primary-button" onClick={addItem} disabled={!title.trim()}>Enregistrer</button></div></section></div>}
+      {showComposer && activeProject && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setShowComposer(false); }}><section className="modal-card"><div className="modal-head"><div><span className="eyebrow">CAPTURER UNE INFORMATION</span><h2>Ajouter au projet</h2></div><button className="icon-action" onClick={() => setShowComposer(false)} aria-label="Fermer"><X size={17}/></button></div><div className="kind-picker">{(["task", "note", "decision", "dossier", "memory"] as const).map(value => <button key={value} className={kind === value ? "kind-selected" : ""} onClick={() => setKind(value)}>{kindLabel[value]}</button>)}</div>{kind === "memory" && <label>Fiabilité de cette mémoire<select value={confidence} onChange={e => setConfidence(e.target.value as typeof confidence)}><option value="confirmed">Confirmée</option><option value="probable">Probable</option><option value="unverified">À vérifier</option><option value="assumption">Hypothèse</option></select></label>}<label>Titre<input autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="Un titre précis et facile à retrouver"/></label><label>Contexte et détails<textarea rows={5} value={body} onChange={e => setBody(e.target.value)} placeholder="Contexte, contenu, décision prise ou prochaine étape…"/></label><label>Référence web (facultatif)<input type="url" value={sourceUrl} onChange={e => setSourceUrl(e.target.value)} placeholder="https://…"/></label><div className="modal-actions"><button className="secondary-button" onClick={() => setShowComposer(false)}>Annuler</button><button className="primary-button" onClick={addItem} disabled={!title.trim()}>Enregistrer</button></div></section></div>}
     </main>
   );
 }
