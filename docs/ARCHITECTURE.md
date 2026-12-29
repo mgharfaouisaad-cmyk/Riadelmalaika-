@@ -6,7 +6,8 @@ Mio is currently a local-first web workspace built with Next.js 15, React 19 and
 
 The current application supports:
 - Separate project spaces.
-- Project-scoped notes, tasks and decisions.
+- Project-scoped notes, tasks, decisions, dossier entries and structured memories.
+- Optional HTTP/HTTPS source references and confidence labels for memories.
 - Task status tracking.
 - Project-scoped search and content filters.
 - JSON export and validated JSON import.
@@ -19,6 +20,8 @@ The current application supports:
 - Every work item must reference an existing project.
 - IDs must be unique within their collection.
 - Imported data is validated before it can replace local data.
+- Memories can be marked confirmed, probable, unverified or assumption.
+- Invalid stored data is preserved in a recovery key before the workspace restarts with an empty store.
 
 ## Trust and isolation rules
 
