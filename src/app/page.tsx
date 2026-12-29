@@ -350,7 +350,7 @@ export default function MioHome() {
     setStore(current => ({ ...current, items: current.items.filter(item => item.id !== itemId) }));
   }
 
-  function deleteProject(projectId: string) {
+  async function deleteProject(projectId: string) {
     const project = store.projects.find(p => p.id === projectId);
     if (!project || !window.confirm(`Supprimer « ${project.name} » et tous ses éléments ? Cette action est irréversible sur cet appareil.`)) return;
     if (authUser) {
