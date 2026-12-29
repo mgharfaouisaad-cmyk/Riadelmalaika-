@@ -1,12 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
 
-let browserClient: ReturnType<typeof createClient> | null = null;
+let browserClient: any = null;
 
 /**
  * Browser client for Mio's dedicated schema.
  * Only the publishable key belongs here; never expose service_role.
  */
-export function getMioSupabaseClient(): ReturnType<typeof createClient> {
+export function getMioSupabaseClient(): any {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
